@@ -1,4 +1,4 @@
-﻿# TornX â€” play build
+# TornX — play build
 
 Built game files only (source code is private). Play: https://marioveelaid.github.io/TornX-play/
 
