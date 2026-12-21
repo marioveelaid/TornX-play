@@ -109,6 +109,55 @@ body {
 			<div id="status-notice"></div>
 		</div>
 
+		<script>
+// Keeps the Godot engine (index.wasm, ~32 MB) in the browser's Cache Storage, keyed by its content hash.
+// GitHub Pages gives the file a new ETag on every publish even when it is byte-identical, so the normal
+// HTTP cache downloads it again after each update. With this, it is downloaded once per engine version.
+// publish_web.ps1 puts this script inline in index.html, before index.js, and fills in the two values below.
+(function () {
+	const HASH = 'ff9a6dd128625680';
+	const FILE = 'index.wasm';
+	const PREFIX = 'tornx-engine-';
+	const NAME = PREFIX + HASH;
+	if (!('caches' in window) || !window.isSecureContext) {
+		return;   // no Cache Storage here (old browser, plain http): load as usual
+	}
+	const wasmUrl = new URL(FILE, document.baseURI).href;
+	const netFetch = window.fetch.bind(window);
+
+	// Engine versions we no longer use.
+	caches.keys().then((keys) => keys.forEach((k) => {
+		if (k.startsWith(PREFIX) && k !== NAME) caches.delete(k);
+	})).catch(() => {});
+
+	async function engineFetch(input, init) {
+		let cache = null;
+		try {
+			cache = await caches.open(NAME);
+			const hit = await cache.match(wasmUrl);
+			if (hit) {
+				console.log('Engine loaded from cache (' + HASH + ')');
+				return hit;
+			}
+		} catch (e) {
+			cache = null;   // storage blocked (e.g. some private modes): just download
+		}
+		const res = await netFetch(input, init);
+		if (cache && res.ok) {
+			cache.put(wasmUrl, res.clone()).catch(() => {});
+		}
+		return res;
+	}
+
+	window.fetch = function (input, init) {
+		const url = typeof input === 'string' ? input : (input instanceof URL ? input.href : input.url);
+		if (new URL(url, document.baseURI).href === wasmUrl) {
+			return engineFetch(input, init);
+		}
+		return netFetch(input, init);
+	};
+}());
+</script>
 		<script src="index.js"></script>
 		<script>
 const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":214564,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
