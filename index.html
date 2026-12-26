@@ -113,12 +113,25 @@ body {
 // Keeps the Godot engine (index.wasm, ~32 MB) in the browser's Cache Storage, keyed by its content hash.
 // GitHub Pages gives the file a new ETag on every publish even when it is byte-identical, so the normal
 // HTTP cache downloads it again after each update. With this, it is downloaded once per engine version.
-// publish_web.ps1 puts this script inline in index.html, before index.js, and fills in the two values below.
+// publish_web.ps1 puts this script inline in index.html, before index.js, and fills in the values below.
+//
+// It also asks for the game itself (index.pck) under an address with its content hash. Browsers may reuse a
+// file from GitHub Pages for 10 minutes, so without this a reload just after a publish still ran the old game.
 (function () {
 	const HASH = 'ff9a6dd128625680';
 	const FILE = 'index.wasm';
 	const PREFIX = 'tornx-engine-';
 	const NAME = PREFIX + HASH;
+	const PACK = 'index.pck';
+	const packUrl = new URL(PACK, document.baseURI).href;
+	const plainFetch = window.fetch.bind(window);
+	window.fetch = function (input, init) {
+		const url = typeof input === 'string' ? input : (input instanceof URL ? input.href : input.url);
+		if (new URL(url, document.baseURI).href === packUrl) {
+			return plainFetch(packUrl + '?v=22586927b2cad3c1', init);
+		}
+		return plainFetch(input, init);
+	};
 	if (!('caches' in window) || !window.isSecureContext) {
 		return;   // no Cache Storage here (old browser, plain http): load as usual
 	}
@@ -160,7 +173,7 @@ body {
 </script>
 		<script src="index.js"></script>
 		<script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":1328420,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":1324136,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 const GODOT_THREADS_ENABLED = false;
 const engine = new Engine(GODOT_CONFIG);
 
