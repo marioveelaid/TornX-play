@@ -128,7 +128,7 @@ body {
 	window.fetch = function (input, init) {
 		const url = typeof input === 'string' ? input : (input instanceof URL ? input.href : input.url);
 		if (new URL(url, document.baseURI).href === packUrl) {
-			return plainFetch(packUrl + '?v=45eee978a8df6e98', init);
+			return plainFetch(packUrl + '?v=3895be432bf3cf2f', init);
 		}
 		return plainFetch(input, init);
 	};
