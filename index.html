@@ -128,7 +128,7 @@ body {
 	window.fetch = function (input, init) {
 		const url = typeof input === 'string' ? input : (input instanceof URL ? input.href : input.url);
 		if (new URL(url, document.baseURI).href === packUrl) {
-			return plainFetch(packUrl + '?v=cfb067959fbc2540', init);
+			return plainFetch(packUrl + '?v=d137e6f71b9cb83d', init);
 		}
 		return plainFetch(input, init);
 	};
@@ -171,9 +171,38 @@ body {
 	};
 }());
 </script>
+		<script>
+// Leaves the light types this game never uses out of Godot's shaders, so the browser has less to compile.
+// For every kind of lit material Godot also compiles versions that can draw lamps, spotlights, area lights and
+// lightmaps. Nothing in the game has those (the sun is the only light), yet in Firefox on Windows each version took
+// ~0.9 s: 16 of the 28 s a first visit took. Godot has switches for leaving them out; this turns them on.
+// If a later Godot names things differently, nothing here matches and the game only loads slower.
+// Add a lamp to the game? Take its line out below, or it won't shine in the browser (tests/run_tests.gd checks this).
+// publish_web.ps1 puts this script inline in index.html, before index.js.
+(function () {
+	const UNUSED = [
+		'DISABLE_LIGHT_OMNI',
+		'DISABLE_LIGHT_SPOT',
+		'DISABLE_LIGHT_AREA',
+		'DISABLE_LIGHTMAP',
+	];
+	if (!window.WebGL2RenderingContext) {
+		return;
+	}
+	const proto = WebGL2RenderingContext.prototype;
+	const plainSource = proto.shaderSource;
+	proto.shaderSource = function (shader, source) {
+		if (source.includes('#define MAX_FORWARD_LIGHTS')) {   // only the 3D scene shader has this
+			const add = UNUSED.filter((d) => !source.includes('#define ' + d + '\n')).map((d) => '#define ' + d + '\n').join('');
+			source = source.replace(/^#version[^\n]*\n/, (line) => line + add);
+		}
+		return plainSource.call(this, shader, source);
+	};
+}());
+</script>
 		<script src="index.js"></script>
 		<script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":1636860,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":2016236,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 const GODOT_THREADS_ENABLED = false;
 const engine = new Engine(GODOT_CONFIG);
 
