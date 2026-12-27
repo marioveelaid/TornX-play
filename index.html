@@ -128,7 +128,7 @@ body {
 	window.fetch = function (input, init) {
 		const url = typeof input === 'string' ? input : (input instanceof URL ? input.href : input.url);
 		if (new URL(url, document.baseURI).href === packUrl) {
-			return plainFetch(packUrl + '?v=a138d402d0eb6b4f', init);
+			return plainFetch(packUrl + '?v=24ccbe8b21fed5a1', init);
 		}
 		return plainFetch(input, init);
 	};
@@ -173,7 +173,7 @@ body {
 </script>
 		<script src="index.js"></script>
 		<script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":1601936,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":1602016,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 const GODOT_THREADS_ENABLED = false;
 const engine = new Engine(GODOT_CONFIG);
 
