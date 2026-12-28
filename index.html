@@ -117,20 +117,37 @@ body {
 //
 // It also asks for the game itself (index.pck) under an address with its content hash. Browsers may reuse a
 // file from GitHub Pages for 10 minutes, so without this a reload just after a publish still ran the old game.
+//
+// And it gives the game tornxUpdate(): reloads the page if a newer game is published. The menu calls it when the
+// server has another version (Menu.show_outdated).
 (function () {
 	const HASH = 'ff9a6dd128625680';
 	const FILE = 'index.wasm';
 	const PREFIX = 'tornx-engine-';
 	const NAME = PREFIX + HASH;
 	const PACK = 'index.pck';
+	const PACK_HASH = '65804df92698d864';
 	const packUrl = new URL(PACK, document.baseURI).href;
 	const plainFetch = window.fetch.bind(window);
 	window.fetch = function (input, init) {
 		const url = typeof input === 'string' ? input : (input instanceof URL ? input.href : input.url);
 		if (new URL(url, document.baseURI).href === packUrl) {
-			return plainFetch(packUrl + '?v=c21a6f6f598ad39d', init);
+			return plainFetch(packUrl + '?v=' + PACK_HASH, init);
 		}
 		return plainFetch(input, init);
+	};
+	window.tornxUpdate = async function () {
+		try {
+			// 'reload' also replaces the browser's own copy of the page, so the reload below can't get the old one.
+			const res = await plainFetch(window.location.href, { cache: 'reload' });
+			const found = res.ok && (await res.text()).match(/PACK_HASH = '([0-9a-f]+)'/);
+			if (found && found[1] !== PACK_HASH) {
+				window.onbeforeunload = null;   // no "Leave site?"
+				window.location.reload();
+			}
+		} catch (e) {
+			// offline for a moment: the menu asks again
+		}
 	};
 	if (!('caches' in window) || !window.isSecureContext) {
 		return;   // no Cache Storage here (old browser, plain http): load as usual
@@ -202,7 +219,7 @@ body {
 </script>
 		<script src="index.js"></script>
 		<script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":2310592,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":2311088,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 const GODOT_THREADS_ENABLED = false;
 const engine = new Engine(GODOT_CONFIG);
 
