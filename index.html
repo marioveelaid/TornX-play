@@ -110,9 +110,9 @@ body {
 		</div>
 
 		<script>
-// Keeps the Godot engine (index.wasm, ~32 MB) in the browser's Cache Storage, keyed by its content hash.
-// GitHub Pages gives the file a new ETag on every publish even when it is byte-identical, so the normal
-// HTTP cache downloads it again after each update. With this, it is downloaded once per engine version.
+// Keeps the Godot engine (index.wasm, ~32 MB) and the game (index.pck) in the browser's Cache Storage, keyed by their
+// content hashes. GitHub Pages gives a file a new ETag on every publish even when it is byte-identical, so the normal
+// HTTP cache downloads it again after each update. With this, each is downloaded once per version.
 // publish_web.ps1 puts this script inline in index.html, before index.js, and fills in the values below.
 //
 // It also asks for the game itself (index.pck) under an address with its content hash. Browsers may reuse a
@@ -125,8 +125,9 @@ body {
 	const FILE = 'index.wasm';
 	const PREFIX = 'tornx-engine-';
 	const NAME = PREFIX + HASH;
+	const PACK_PREFIX = 'tornx-game-';
 	const PACK = 'index.pck';
-	const PACK_HASH = '39835a2d73ff32a5';
+	const PACK_HASH = 'ebf03cff0254b071';
 	const packUrl = new URL(PACK, document.baseURI).href;
 	const plainFetch = window.fetch.bind(window);
 	window.fetch = function (input, init) {
@@ -152,21 +153,24 @@ body {
 	if (!('caches' in window) || !window.isSecureContext) {
 		return;   // no Cache Storage here (old browser, plain http): load as usual
 	}
-	const wasmUrl = new URL(FILE, document.baseURI).href;
 	const netFetch = window.fetch.bind(window);
+	const kept = {   // address -> its cache
+		[new URL(FILE, document.baseURI).href]: NAME,
+		[packUrl]: PACK_PREFIX + PACK_HASH,
+	};
 
-	// Engine versions we no longer use.
+	// Versions we no longer use.
 	caches.keys().then((keys) => keys.forEach((k) => {
-		if (k.startsWith(PREFIX) && k !== NAME) caches.delete(k);
+		if ((k.startsWith(PREFIX) || k.startsWith(PACK_PREFIX)) && !Object.values(kept).includes(k)) caches.delete(k);
 	})).catch(() => {});
 
-	async function engineFetch(input, init) {
+	async function keptFetch(url, input, init) {
 		let cache = null;
 		try {
-			cache = await caches.open(NAME);
-			const hit = await cache.match(wasmUrl);
+			cache = await caches.open(kept[url]);
+			const hit = await cache.match(url);
 			if (hit) {
-				console.log('Engine loaded from cache (' + HASH + ')');
+				console.log('From this browser: ' + kept[url]);
 				return hit;
 			}
 		} catch (e) {
@@ -174,17 +178,14 @@ body {
 		}
 		const res = await netFetch(input, init);
 		if (cache && res.ok) {
-			cache.put(wasmUrl, res.clone()).catch(() => {});
+			cache.put(url, res.clone()).catch(() => {});
 		}
 		return res;
 	}
 
 	window.fetch = function (input, init) {
-		const url = typeof input === 'string' ? input : (input instanceof URL ? input.href : input.url);
-		if (new URL(url, document.baseURI).href === wasmUrl) {
-			return engineFetch(input, init);
-		}
-		return netFetch(input, init);
+		const url = new URL(typeof input === 'string' ? input : (input instanceof URL ? input.href : input.url), document.baseURI).href;
+		return kept[url] ? keptFetch(url, input, init) : netFetch(input, init);
 	};
 }());
 </script>
@@ -208,18 +209,271 @@ body {
 	}
 	const proto = WebGL2RenderingContext.prototype;
 	const plainSource = proto.shaderSource;
-	proto.shaderSource = function (shader, source) {
+	const without = function (source) {
 		if (source.includes('#define MAX_FORWARD_LIGHTS')) {   // only the 3D scene shader has this
 			const add = UNUSED.filter((d) => !source.includes('#define ' + d + '\n')).map((d) => '#define ' + d + '\n').join('');
 			source = source.replace(/^#version[^\n]*\n/, (line) => line + add);
 		}
-		return plainSource.call(this, shader, source);
+		return source;
 	};
+	proto.shaderSource = function (shader, source) {
+		return plainSource.call(this, shader, without(source));
+	};
+	window.tornxWithoutLamps = without;   // for shaders_ahead.js
+}());
+</script>
+		<script>
+// Compiles the game's shaders while the engine still downloads and starts, and skips the ones nothing is drawn with.
+// Godot asks for one shader program after the other and waits for each: 6 to 8 s on a first visit, and on every visit
+// in Firefox, which keeps none. And for each material it also makes four basic versions that are never drawn with.
+// index.shaders.json (made by publish_web.ps1 with start_time.mjs) lists every program of the game, and which are used.
+// - Those that are used are compiled here, in the order the game needs them; Chrome does them side by side.
+// - When Godot makes a program from the list it gets its answers from the list. It is only really there once Godot uses
+//   it a second time, or sets a value to draw with: the first time is only to set up its textures.
+// A program that is not in the list is left alone, so an old or missing list only makes the start slower.
+// publish_web.ps1 puts this script inline in index.html, after light_shaders.js and before index.js.
+(function () {
+	const LIST = 'index.shaders.json?v=52eaf83cf6eea863';
+	const PACE = 60;      // ms between two programs in a browser that compiles them one by one
+	if (!window.WebGL2RenderingContext) {
+		return;
+	}
+	const plain = WebGL2RenderingContext.prototype;
+
+	// Emscripten asks this before each frame, and with getParameter the browser first waits for the graphics card.
+	const getParameter = plain.getParameter;
+	plain.getParameter = function (what) {
+		return what === 0x0C11 ? this.isEnabled(what) : getParameter.call(this, what);   // SCISSOR_TEST
+	};
+	if (!LIST) {
+		return;
+	}
+	// Starting the graphics holds the page for up to 0.6 s, so the engine's download goes first.
+	const engine = new Promise((go) => {
+		for (const how of ['instantiateStreaming', 'instantiate']) {
+			const load = WebAssembly[how];
+			WebAssembly[how] = function (...a) {
+				const out = load.apply(this, a);
+				go();
+				return out;
+			};
+		}
+	});
+	Promise.all([fetch(LIST).then((r) => r.json()), engine]).then(([list]) => start(list)).catch((e) => console.warn('No shaders ahead:', e));
+
+	// Tells the shaders apart. The same as in start_time.mjs.
+	function code(text) {
+		let h = 0x811C9DC5;
+		for (let i = 0; i < text.length; i++) {
+			h = Math.imul(h ^ text.charCodeAt(i), 0x01000193);
+		}
+		return text.length + '.' + (h >>> 0);
+	}
+
+	function start(list) {
+		const gl = document.getElementById('canvas').getContext('webgl2', list.how);   // the game gets this same one
+		if (!gl) {
+			return;
+		}
+		const ids = new Map(list.codes.map((c, i) => [c, i]));
+		const known = new Map();
+		for (const m of list.programs) {
+			m.ready = [];
+			known.set(m.shaders.slice().sort().join() + JSON.stringify(m.out), m);
+		}
+		const V = gl.VERTEX_SHADER;
+		const F = gl.FRAGMENT_SHADER;
+
+		const texts = [];   // of shaders that were expected not to be drawn with, as the game gave them
+		function build(m) {
+			const p = plain.createProgram.call(gl);
+			for (const i of m.shaders) {
+				const s = plain.createShader.call(gl, i === m.shaders[0] ? V : F);
+				plain.shaderSource.call(gl, s, texts[i] || list.shaders[i].map((l) => list.lines[l]).join('\n'));
+				plain.compileShader.call(gl, s);
+				plain.attachShader.call(gl, p, s);
+				plain.deleteShader.call(gl, s);   // goes with the program
+			}
+			if (m.out) {
+				plain.transformFeedbackVaryings.call(gl, p, m.out[0], m.out[1]);
+			}
+			plain.linkProgram.call(gl, p);
+			return p;
+		}
+
+		const ahead = list.programs.filter((m) => m.used >= 0).sort((a, b) => a.used - b.used);
+		if (plain.getExtension.call(gl, 'KHR_parallel_shader_compile')) {
+			for (const m of ahead) {
+				m.ready.push(build(m));
+			}
+		} else {
+			const next = () => {
+				const m = ahead.shift();
+				if (m && !m.started) {
+					m.ready.push(build(m));
+				}
+				if (ahead.length) {
+					setTimeout(next, m && m.started ? 0 : PACE);
+				}
+			};
+			next();
+		}
+		plain.flush.call(gl);
+
+		// --- What the game's own calls do ---
+		let current = null;
+		const waits = (p) => p && p.list && !p.real;
+
+		// Now it is needed for real.
+		function real(p) {
+			if (!waits(p)) {
+				return p && p.real ? p.real : p;
+			}
+			p.list.started = true;
+			p.real = p.list.ready.pop() || build(p.list);
+			for (const [name, to] of p.blocks) {
+				plain.uniformBlockBinding.call(gl, p.real, plain.getUniformBlockIndex.call(gl, p.real, name), to);
+			}
+			plain.useProgram.call(gl, p.real);
+			for (const [how, where, value] of p.values) {
+				plain[how].call(gl, place(where), value);
+			}
+			plain.useProgram.call(gl, current && !waits(current) ? current.real || current : null);
+			return p.real;
+		}
+
+		function place(where) {
+			if (where && where.program) {
+				where.at = where.at || plain.getUniformLocation.call(gl, where.program.real, where.name);
+				return where.at;
+			}
+			return where;
+		}
+
+		const own = {
+			shaderSource(s, text) {
+				text = window.tornxWithoutLamps ? window.tornxWithoutLamps(text) : text;
+				s.id = ids.get(code(text));
+				s.text = text;
+				if (s.id !== undefined && !list.shaders[s.id]) {
+					texts[s.id] = text;
+				}
+				if (s.id === undefined) {
+					plain.shaderSource.call(gl, s, text);
+				}
+			},
+			compileShader(s) {
+				if (s.id === undefined) {
+					plain.compileShader.call(gl, s);
+				}
+			},
+			getShaderParameter: (s, what) => (s.id !== undefined && what === gl.COMPILE_STATUS ? true : plain.getShaderParameter.call(gl, s, what)),
+			attachShader(p, s) {
+				(p.parts = p.parts || []).push(s);
+				plain.attachShader.call(gl, p, s);
+			},
+			transformFeedbackVaryings(p, names, mode) {
+				p.out = [names, mode];
+				plain.transformFeedbackVaryings.call(gl, p, names, mode);
+			},
+			linkProgram(p) {
+				const m = known.get((p.parts || []).map((s) => s.id).sort().join() + JSON.stringify(p.out || null));
+				if (m) {
+					Object.assign(p, { list: m, real: null, uses: 0, blocks: [], values: [] });
+					if (m.at_once) {
+						real(p);
+					}
+					return;
+				}
+				for (const s of p.parts || []) {
+					if (s.id !== undefined) {
+						plain.shaderSource.call(gl, s, s.text);
+						plain.compileShader.call(gl, s);
+						s.id = undefined;
+					}
+				}
+				console.warn('A shader that is not in ' + LIST);
+				plain.linkProgram.call(gl, p);
+			},
+			getProgramParameter(p, what) {
+				if (waits(p)) {
+					switch (what) {
+					case gl.LINK_STATUS: return true;
+					case gl.ACTIVE_UNIFORMS: return p.list.uniforms.length;
+					case gl.ACTIVE_UNIFORM_BLOCKS: return p.list.blocks.length;
+					}
+				}
+				return plain.getProgramParameter.call(gl, real(p), what);
+			},
+			getActiveUniform(p, i) {
+				if (waits(p)) {
+					const u = p.list.uniforms[i];
+					return { name: u[0], size: u[1], type: u[2] };
+				}
+				return plain.getActiveUniform.call(gl, real(p), i);
+			},
+			getUniformLocation: (p, name) => (waits(p) ? { program: p, name, at: null } : plain.getUniformLocation.call(gl, real(p), name)),
+			getUniformBlockIndex(p, name) {
+				if (waits(p)) {
+					const i = p.list.blocks.indexOf(name);
+					return i < 0 ? 0xFFFFFFFF : i;
+				}
+				return plain.getUniformBlockIndex.call(gl, real(p), name);
+			},
+			uniformBlockBinding(p, i, to) {
+				if (waits(p)) {
+					p.blocks.push([p.list.blocks[i], to]);
+				} else {
+					plain.uniformBlockBinding.call(gl, real(p), i, to);
+				}
+			},
+			useProgram(p) {
+				current = p;
+				if (waits(p) && p.uses++ === 0) {
+					return;
+				}
+				plain.useProgram.call(gl, p ? real(p) : null);
+			},
+			deleteProgram(p) {
+				if (p && p.real) {
+					plain.deleteProgram.call(gl, p.real);
+				}
+				plain.deleteProgram.call(gl, p);
+			},
+		};
+		for (const how of ['uniform1i', 'uniform1iv']) {
+			own[how] = (where, value, ...part) => {   // part: a list can be the game's whole memory, and where in it
+				if (where && where.program && waits(where.program)) {
+					const [from, count] = part;
+					where.program.values.push([how, where, how === 'uniform1iv' ? value.slice(from || 0, count ? (from || 0) + count : undefined) : value]);
+				} else {
+					plain[how].call(gl, place(where), value, ...part);
+				}
+			};
+		}
+		// Any other value: the setup is over, this is for drawing.
+		for (const how of ['1f', '2f', '3f', '4f', '2i', '3i', '4i', '1ui', '2ui', '3ui', '4ui', '1fv', '2fv', '3fv', '4fv', '2iv', '3iv', '4iv', '1uiv', '2uiv', '3uiv', '4uiv',
+			'Matrix2fv', 'Matrix3fv', 'Matrix4fv', 'Matrix2x3fv', 'Matrix2x4fv', 'Matrix3x2fv', 'Matrix3x4fv', 'Matrix4x2fv', 'Matrix4x3fv']) {
+			const call = plain['uniform' + how];
+			own['uniform' + how] = (where, ...more) => {
+				if (where && where.program) {
+					real(where.program);
+					where = place(where);
+				}
+				call.call(gl, where, ...more);
+			};
+		}
+		for (const how of ['getAttribLocation', 'getActiveAttrib', 'getProgramInfoLog', 'getActiveUniforms', 'getActiveUniformBlockParameter', 'getActiveUniformBlockName',
+			'getUniformIndices', 'getFragDataLocation', 'getUniform', 'validateProgram', 'getTransformFeedbackVarying']) {
+			own[how] = (p, ...more) => plain[how].call(gl, real(p), ...more);
+		}
+		Object.assign(gl, own);
+	}
 }());
 </script>
 		<script src="index.js"></script>
 		<script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":3666872,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":9576512,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 const GODOT_THREADS_ENABLED = false;
 const engine = new Engine(GODOT_CONFIG);
 
