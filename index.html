@@ -127,7 +127,7 @@ body {
 	const NAME = PREFIX + HASH;
 	const PACK_PREFIX = 'tornx-game-';
 	const PACK = 'index.pck';
-	const PACK_HASH = '9f0454f24f539d95';
+	const PACK_HASH = '0ea1b75fd88102a2';
 	const packUrl = new URL(PACK, document.baseURI).href;
 	const plainFetch = window.fetch.bind(window);
 	window.fetch = function (input, init) {
@@ -233,7 +233,7 @@ body {
 // A program that is not in the list is left alone, so an old or missing list only makes the start slower.
 // publish_web.ps1 puts this script inline in index.html, after light_shaders.js and before index.js.
 (function () {
-	const LIST = 'index.shaders.json?v=efa3b13759967018';
+	const LIST = 'index.shaders.json?v=0b155eb1bd64f48a';
 	const PACE = 60;      // ms between two programs in a browser that compiles them one by one
 	if (!window.WebGL2RenderingContext) {
 		return;
@@ -473,7 +473,7 @@ body {
 </script>
 		<script src="index.js"></script>
 		<script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":9630068,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":9636280,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 const GODOT_THREADS_ENABLED = false;
 const engine = new Engine(GODOT_CONFIG);
 
