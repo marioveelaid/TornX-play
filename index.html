@@ -127,7 +127,7 @@ body {
 	const NAME = PREFIX + HASH;
 	const PACK_PREFIX = 'tornx-game-';
 	const PACK = 'index.pck';
-	const PACK_HASH = 'f657be05b2ef4221';
+	const PACK_HASH = '568fb134dbfdd6a8';
 	const packUrl = new URL(PACK, document.baseURI).href;
 	const plainFetch = window.fetch.bind(window);
 	window.fetch = function (input, init) {
@@ -228,12 +228,13 @@ body {
 // in Firefox, which keeps none. And for each material it also makes four basic versions that are never drawn with.
 // index.shaders.json (made by publish_web.ps1 with start_time.mjs) lists every program of the game, and which are used.
 // - Those that are used are compiled here, in the order the game needs them; Chrome does them side by side.
+//   Two materials can have the very same shaders: then there is one for each (`times`).
 // - When Godot makes a program from the list it gets its answers from the list. It is only really there once Godot uses
 //   it a second time, or sets a value to draw with: the first time is only to set up its textures.
 // A program that is not in the list is left alone, so an old or missing list only makes the start slower.
 // publish_web.ps1 puts this script inline in index.html, after light_shaders.js and before index.js.
 (function () {
-	const LIST = 'index.shaders.json?v=f82318cffd259a45';
+	const LIST = 'index.shaders.json?v=62a34f7be72b7d0c';
 	const PACE = 60;      // ms between two programs in a browser that compiles them one by one
 	if (!window.WebGL2RenderingContext) {
 		return;
@@ -301,19 +302,27 @@ body {
 			return p;
 		}
 
-		const ahead = list.programs.filter((m) => m.used >= 0).sort((a, b) => a.used - b.used);
+		const used = list.programs.filter((m) => m.used >= 0).sort((a, b) => a.used - b.used);
+		const ahead = used.map((m) => [m, 0]);
+		for (const m of used) {
+			m.taken = 0;
+			for (let i = 1; i < (m.times || 1); i++) {
+				ahead.push([m, i]);
+			}
+		}
 		if (plain.getExtension.call(gl, 'KHR_parallel_shader_compile')) {
-			for (const m of ahead) {
+			for (const [m] of ahead) {
 				m.ready.push(build(m));
 			}
 		} else {
 			const next = () => {
-				const m = ahead.shift();
-				if (m && !m.started) {
+				const [m, i] = ahead.shift() || [];
+				const late = m && m.taken > i;   // the game was faster
+				if (m && !late) {
 					m.ready.push(build(m));
 				}
 				if (ahead.length) {
-					setTimeout(next, m && m.started ? 0 : PACE);
+					setTimeout(next, late ? 0 : PACE);
 				}
 			};
 			next();
@@ -329,7 +338,7 @@ body {
 			if (!waits(p)) {
 				return p && p.real ? p.real : p;
 			}
-			p.list.started = true;
+			p.list.taken++;
 			p.real = p.list.ready.pop() || build(p.list);
 			for (const [name, to] of p.blocks) {
 				plain.uniformBlockBinding.call(gl, p.real, plain.getUniformBlockIndex.call(gl, p.real, name), to);
@@ -473,7 +482,7 @@ body {
 </script>
 		<script src="index.js"></script>
 		<script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":9849656,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":9852568,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 const GODOT_THREADS_ENABLED = false;
 const engine = new Engine(GODOT_CONFIG);
 
